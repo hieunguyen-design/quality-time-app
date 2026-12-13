@@ -22,6 +22,10 @@ export interface FamilyMember {
   memberColor: string;
 }
 
+export interface FamilyMemberDetail extends FamilyMember {
+  user: User;
+}
+
 export type AccessLevel = 'read' | 'write';
 
 export interface ConnectedCalendar {
@@ -36,25 +40,25 @@ export interface ConnectedCalendar {
   syncToken?: string;
 }
 
+export const MOCK_FAMILY_ID = 'mock-family-1';
+
 export interface Sticker {
   id: string;
   familyId: string;
-  createdByUserId: string;
   emoji: string;
   name: string;
   createdAt: string;
 }
 
-export type StickerTargetType = 'date' | 'event';
-
 export interface StickerPlacement {
   id: string;
   familyId: string;
   stickerId: string;
-  targetType: StickerTargetType;
-  targetDate?: string; // YYYY-MM-DD
-  googleEventId?: string;
-  placedByUserId: string;
+  date: string; // YYYY-MM-DD
+  name: string;
+  emoji: string;
+  x: number; // 0 - 100
+  y: number; // 0 - 100
   createdAt: string;
 }
 
