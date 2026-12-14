@@ -18,7 +18,9 @@ import {
   createSticker,
   deleteSticker,
   fetchStickerPlacements,
-  createStickerPlacement
+  createStickerPlacement,
+  updateStickerPlacement,
+  deleteStickerPlacement
 } from './api/stickerApi';
 import { CalendarHeader, CalendarViewType } from './components/CalendarHeader';
 import { Sidebar } from './components/Sidebar';
@@ -26,6 +28,7 @@ import { StickerPanel } from './components/StickerPanel';
 import { MonthView } from './views/MonthView';
 import { WeekView } from './views/WeekView';
 import { EventModal } from './components/EventModal';
+import { TrashBinDropZone } from './components/TrashBinDropZone';
 import { addMonths, addWeeks } from './utils/dateUtils';
 import { MousePointerClick } from 'lucide-react';
 
@@ -42,6 +45,10 @@ export default function App() {
   const [placements, setPlacements] = useState<StickerPlacement[]>([]);
   const [selectedSticker, setSelectedSticker] = useState<Sticker | null>(null);
   const [isStickersOpen, setIsStickersOpen] = useState<boolean>(true);
+  const [trashState, setTrashState] = useState<{ visible: boolean; isHovered: boolean }>({
+    visible: false,
+    isHovered: false
+  });
 
   // Family, Members, Calendars & Events loaded from isolated mock adapter
   const [family] = useState(mockFamily);
@@ -155,21 +162,73 @@ export default function App() {
     }
   };
 
-  // Click-to-place sticker on a date cell (places at center x:50, y:50)
-  const handlePlaceSticker = async (dateString: string) => {
+  // Click-to-place sticker on a date cell (in MonthView: 50, 50; in WeekView: clicked x, y)
+  const handlePlaceSticker = async (dateString: string, x = 50, y = 50) => {
     if (!selectedSticker) return;
 
     try {
       const placement = await createStickerPlacement({
         stickerId: selectedSticker.id,
         date: dateString,
-        x: 50,
-        y: 50
+        x,
+        y
       });
       setPlacements((prev) => [...prev, placement]);
     } catch (err) {
       console.error('Failed to place sticker:', err);
     }
+  };
+
+  // Move drag handler: optimistic update with rollback on failure
+  const handleMoveSticker = async (
+    id: string,
+    updates: { date: string; x?: number; y?: number }
+  ) => {
+    const previous = placements;
+    setPlacements((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, ...updates } : p))
+    );
+
+    try {
+      await updateStickerPlacement(id, updates);
+    } catch (err) {
+      console.error('Failed to move sticker placement:', err);
+      setPlacements(previous); // Rollback
+    }
+  };
+
+  // Rename sticker placement: optimistic update with rollback on failure
+  const handleRenamePlacement = async (id: string, newName: string) => {
+    const previous = placements;
+    setPlacements((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, name: newName } : p))
+    );
+
+    try {
+      await updateStickerPlacement(id, { name: newName });
+    } catch (err) {
+      console.error('Failed to rename sticker placement:', err);
+      setPlacements(previous); // Rollback
+      throw err;
+    }
+  };
+
+  // Delete placement: optimistic removal with rollback on failure
+  const handleDeletePlacement = async (id: string) => {
+    const previous = placements;
+    setPlacements((prev) => prev.filter((p) => p.id !== id));
+
+    try {
+      await deleteStickerPlacement(id);
+    } catch (err) {
+      console.error('Failed to remove sticker placement:', err);
+      setPlacements(previous); // Rollback
+      throw err;
+    }
+  };
+
+  const handleTrashStateChange = (visible: boolean, isHovered: boolean) => {
+    setTrashState({ visible, isHovered });
   };
 
   // Filter events based on visible calendars
@@ -242,6 +301,10 @@ export default function App() {
               selectedSticker={selectedSticker}
               onSelectEvent={setSelectedEvent}
               onPlaceSticker={handlePlaceSticker}
+              onMoveSticker={handleMoveSticker}
+              onRenameSticker={handleRenamePlacement}
+              onDeletePlacement={handleDeletePlacement}
+              onTrashStateChange={handleTrashStateChange}
             />
           ) : (
             <WeekView
@@ -252,6 +315,10 @@ export default function App() {
               selectedSticker={selectedSticker}
               onSelectEvent={setSelectedEvent}
               onPlaceSticker={handlePlaceSticker}
+              onMoveSticker={handleMoveSticker}
+              onRenameSticker={handleRenamePlacement}
+              onDeletePlacement={handleDeletePlacement}
+              onTrashStateChange={handleTrashStateChange}
             />
           )}
         </main>
@@ -274,6 +341,12 @@ export default function App() {
         calendars={calendars}
         members={members}
         onClose={() => setSelectedEvent(null)}
+      />
+
+      {/* Fixed Trash Bin Drop Zone for Hold-to-Trash */}
+      <TrashBinDropZone
+        visible={trashState.visible}
+        isHovered={trashState.isHovered}
       />
     </div>
   );

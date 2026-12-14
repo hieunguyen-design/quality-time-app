@@ -73,6 +73,23 @@ export async function createStickerPlacement(payload: {
   return data;
 }
 
+export async function updateStickerPlacement(
+  id: string,
+  updates: Partial<{ date: string; x: number; y: number; name: string }>
+): Promise<StickerPlacement> {
+  const res = await fetch(`${BASE_URL}/sticker-placements/${id}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(updates)
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data.error || 'Failed to update sticker placement');
+  }
+  return data;
+}
+
 export async function deleteStickerPlacement(id: string): Promise<void> {
   const res = await fetch(`${BASE_URL}/sticker-placements/${id}`, {
     method: 'DELETE'

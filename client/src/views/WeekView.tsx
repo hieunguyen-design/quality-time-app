@@ -11,6 +11,7 @@ import {
   formatEventTimeRange
 } from '../utils/dateUtils';
 import { Clock, MapPin } from 'lucide-react';
+import { StickerPlacementItem } from '../components/StickerPlacementItem';
 
 interface WeekViewProps {
   currentDate: Date;
@@ -20,7 +21,11 @@ interface WeekViewProps {
   selectedSticker: Sticker | null;
   onSelectEvent: (event: CalendarEvent) => void;
   onSelectDate?: (date: Date) => void;
-  onPlaceSticker?: (dateString: string) => void;
+  onPlaceSticker?: (dateString: string, x?: number, y?: number) => void;
+  onMoveSticker: (id: string, updates: { date: string; x?: number; y?: number }) => void;
+  onRenameSticker: (id: string, newName: string) => Promise<void>;
+  onDeletePlacement: (id: string) => Promise<void>;
+  onTrashStateChange?: (visible: boolean, isHovered: boolean) => void;
 }
 
 export const WeekView: React.FC<WeekViewProps> = ({
@@ -31,7 +36,11 @@ export const WeekView: React.FC<WeekViewProps> = ({
   selectedSticker,
   onSelectEvent,
   onSelectDate,
-  onPlaceSticker
+  onPlaceSticker,
+  onMoveSticker,
+  onRenameSticker,
+  onDeletePlacement,
+  onTrashStateChange
 }) => {
   const weekDays = getWeekDays(currentDate);
 
@@ -54,82 +63,79 @@ export const WeekView: React.FC<WeekViewProps> = ({
 
   return (
     <div className="flex-1 flex flex-col bg-white overflow-hidden select-none">
-      {/* 7-column header */}
+      {/* 7-column header (Date headers only - placed stickers removed per spec) */}
       <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/70 py-2.5 text-center">
-        {weekDays.map((day) => {
-          const dayPlacements = placementsByDate.get(day.dateString) || [];
-
-          const handleHeaderClick = () => {
-            if (selectedSticker && onPlaceSticker) {
-              onPlaceSticker(day.dateString);
-            } else {
-              onSelectDate?.(day.date);
-            }
-          };
-
-          return (
-            <div
-              key={day.dateString}
-              onClick={handleHeaderClick}
-              className={`flex flex-col items-center cursor-pointer group py-1 rounded-lg transition-colors ${
-                selectedSticker ? 'hover:bg-amber-100/60 ring-1 ring-inset ring-amber-300' : ''
+        {weekDays.map((day) => (
+          <div
+            key={day.dateString}
+            onClick={() => onSelectDate?.(day.date)}
+            className="flex flex-col items-center cursor-pointer group py-1 rounded-lg transition-colors"
+          >
+            <span className="text-xs uppercase font-medium text-slate-500 tracking-wider">
+              {day.dayName}
+            </span>
+            <span
+              className={`mt-1 text-sm font-semibold inline-flex items-center justify-center w-7 h-7 rounded-full transition-colors ${
+                day.isToday
+                  ? 'bg-indigo-600 text-white font-bold shadow-xs'
+                  : 'text-slate-800 group-hover:bg-slate-200/60'
               }`}
             >
-              <span className="text-xs uppercase font-medium text-slate-500 tracking-wider">
-                {day.dayName}
-              </span>
-              <span
-                className={`mt-1 text-sm font-semibold inline-flex items-center justify-center w-7 h-7 rounded-full transition-colors ${
-                  day.isToday
-                    ? 'bg-indigo-600 text-white font-bold shadow-xs'
-                    : 'text-slate-800 group-hover:bg-slate-200/60'
-                }`}
-              >
-                {day.dayNumber}
-              </span>
-
-              {/* Placements under day header */}
-              {dayPlacements.length > 0 && (
-                <div className="flex flex-wrap items-center justify-center gap-0.5 mt-1 max-w-[90%]">
-                  {dayPlacements.map((plc) => (
-                    <span
-                      key={plc.id}
-                      role="img"
-                      aria-label={`${plc.name} sticker`}
-                      title={plc.name}
-                      className="text-base leading-none inline-block hover:scale-125 transition-transform"
-                    >
-                      {plc.emoji}
-                    </span>
-                  ))}
-                </div>
-              )}
-            </div>
-          );
-        })}
+              {day.dayNumber}
+            </span>
+          </div>
+        ))}
       </div>
 
       {/* Week Columns with Day Schedules */}
       <div className="flex-1 overflow-y-auto grid grid-cols-7 divide-x divide-slate-200 bg-slate-100/40">
         {weekDays.map((day) => {
           const dayEvents = getEventsForDate(events, day.date);
+          const dayPlacements = placementsByDate.get(day.dateString) || [];
 
-          const handleColumnClick = () => {
+          const handleColumnClick = (e: React.MouseEvent<HTMLDivElement>) => {
             if (selectedSticker && onPlaceSticker) {
-              onPlaceSticker(day.dateString);
+              const rect = e.currentTarget.getBoundingClientRect();
+              const xPercent = Math.max(
+                0,
+                Math.min(100, Math.round(((e.clientX - rect.left) / rect.width) * 100))
+              );
+              const yPercent = Math.max(
+                0,
+                Math.min(100, Math.round(((e.clientY - rect.top) / rect.height) * 100))
+              );
+              onPlaceSticker(day.dateString, xPercent, yPercent);
             }
           };
 
           return (
             <div
               key={day.dateString}
+              data-date={day.dateString}
               onClick={handleColumnClick}
-              className={`min-h-[400px] p-2 flex flex-col space-y-2 transition-colors ${
-                selectedSticker
-                  ? 'cursor-pointer hover:bg-amber-50/40'
-                  : ''
+              className={`min-h-[400px] p-2 flex flex-col space-y-2 relative transition-colors ${
+                selectedSticker ? 'cursor-crosshair hover:bg-amber-50/40' : ''
               } ${day.isToday ? 'bg-indigo-50/20' : 'bg-white'}`}
             >
+              {/* Overlay wrapper for placed stickers inside day column */}
+              <div
+                className="absolute inset-0 z-20 pointer-events-none overflow-hidden"
+                aria-label={`Stickers for ${day.dateString}`}
+              >
+                {dayPlacements.map((plc) => (
+                  <StickerPlacementItem
+                    key={plc.id}
+                    placement={plc}
+                    viewType="week"
+                    onMoveSticker={onMoveSticker}
+                    onRenameSticker={onRenameSticker}
+                    onDeletePlacement={onDeletePlacement}
+                    onTrashStateChange={onTrashStateChange}
+                  />
+                ))}
+              </div>
+
+              {/* Event Cards inside Day Column */}
               {dayEvents.length === 0 ? (
                 <div className="h-28 flex items-center justify-center text-xs text-slate-300 italic">
                   No events
@@ -147,14 +153,17 @@ export const WeekView: React.FC<WeekViewProps> = ({
                         e.stopPropagation();
                         onSelectEvent(evt);
                       }}
-                      className="w-full text-left p-2 rounded-xl text-xs bg-white border shadow-xs hover:shadow-md hover:scale-[1.01] transition-all focus-visible:ring-2 focus-visible:ring-indigo-500"
+                      className="w-full text-left p-2 rounded-xl text-xs bg-white border shadow-xs hover:shadow-md hover:scale-[1.01] transition-all focus-visible:ring-2 focus-visible:ring-indigo-500 relative z-10"
                       style={{
                         borderLeftWidth: '4px',
                         borderLeftColor: color
                       }}
                     >
                       {/* Time pill */}
-                      <div className="flex items-center space-x-1 font-semibold text-[11px] mb-1" style={{ color }}>
+                      <div
+                        className="flex items-center space-x-1 font-semibold text-[11px] mb-1"
+                        style={{ color }}
+                      >
                         <Clock className="w-3 h-3 shrink-0" />
                         <span>{formatEventTimeRange(evt.start, evt.end, evt.allDay)}</span>
                       </div>

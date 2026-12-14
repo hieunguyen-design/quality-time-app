@@ -10,6 +10,7 @@ import {
   getEventsForDate,
   formatTime
 } from '../utils/dateUtils';
+import { StickerPlacementItem } from '../components/StickerPlacementItem';
 
 interface MonthViewProps {
   currentDate: Date;
@@ -20,6 +21,10 @@ interface MonthViewProps {
   onSelectEvent: (event: CalendarEvent) => void;
   onSelectDate?: (date: Date) => void;
   onPlaceSticker?: (dateString: string) => void;
+  onMoveSticker: (id: string, updates: { date: string; x?: number; y?: number }) => void;
+  onRenameSticker: (id: string, newName: string) => Promise<void>;
+  onDeletePlacement: (id: string) => Promise<void>;
+  onTrashStateChange?: (visible: boolean, isHovered: boolean) => void;
 }
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -32,7 +37,11 @@ export const MonthView: React.FC<MonthViewProps> = ({
   selectedSticker,
   onSelectEvent,
   onSelectDate,
-  onPlaceSticker
+  onPlaceSticker,
+  onMoveSticker,
+  onRenameSticker,
+  onDeletePlacement,
+  onTrashStateChange
 }) => {
   const days = getCalendarDaysForMonth(currentDate);
 
@@ -85,13 +94,14 @@ export const MonthView: React.FC<MonthViewProps> = ({
           return (
             <div
               key={day.dateString}
+              data-date={day.dateString}
               onClick={handleCellClick}
               tabIndex={0}
               role="gridcell"
               aria-label={`${day.dateString}${
                 dayPlacements.length > 0 ? `, ${dayPlacements.length} stickers` : ''
               }${dayEvents.length > 0 ? `, ${dayEvents.length} events` : ''}`}
-              className={`min-h-[95px] sm:min-h-[110px] p-1.5 sm:p-2 flex flex-col transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:outline-hidden ${
+              className={`min-h-[105px] sm:min-h-[120px] p-1.5 sm:p-2 flex flex-col justify-between transition-colors focus-visible:ring-2 focus-visible:ring-indigo-500 focus-visible:outline-hidden relative ${
                 selectedSticker
                   ? 'cursor-pointer hover:bg-amber-50/60 ring-1 ring-inset ring-amber-200/60'
                   : ''
@@ -101,7 +111,7 @@ export const MonthView: React.FC<MonthViewProps> = ({
                   : 'bg-slate-50/50 text-slate-400 hover:bg-slate-100/60'
               }`}
             >
-              {/* Day header (Number + Placed Stickers count + Today pill) */}
+              {/* Day header (Number + Today pill) */}
               <div className="flex items-center justify-between mb-1">
                 <span
                   className={`text-xs font-semibold inline-flex items-center justify-center w-6 h-6 rounded-full ${
@@ -115,34 +125,15 @@ export const MonthView: React.FC<MonthViewProps> = ({
                   {day.dayNumber}
                 </span>
 
-                <div className="flex items-center space-x-1">
-                  {dayEvents.length > 0 && (
-                    <span className="text-[10px] text-slate-400 hidden sm:inline">
-                      {dayEvents.length}
-                    </span>
-                  )}
-                </div>
+                {dayEvents.length > 0 && (
+                  <span className="text-[10px] text-slate-400 hidden sm:inline">
+                    {dayEvents.length}
+                  </span>
+                )}
               </div>
 
-              {/* Placed emoji stickers row */}
-              {dayPlacements.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1 mb-1">
-                  {dayPlacements.map((plc) => (
-                    <span
-                      key={plc.id}
-                      role="img"
-                      aria-label={`${plc.name} sticker`}
-                      title={plc.name}
-                      className="text-base sm:text-lg leading-none inline-block hover:scale-125 transition-transform"
-                    >
-                      {plc.emoji}
-                    </span>
-                  ))}
-                </div>
-              )}
-
               {/* Event list */}
-              <div className="flex-1 space-y-1 overflow-hidden">
+              <div className="flex-1 space-y-1 overflow-hidden min-h-[30px]">
                 {visibleEvents.map((evt) => {
                   const evtColor =
                     evt.color || calendarColorMap.get(evt.calendarId) || '#3B82F6';
@@ -180,6 +171,26 @@ export const MonthView: React.FC<MonthViewProps> = ({
                   </div>
                 )}
               </div>
+
+              {/* Pinned bottom flex-wrap row for compact stickers (never covers events) */}
+              {dayPlacements.length > 0 && (
+                <div
+                  className="mt-1 pt-1 border-t border-slate-100/80 flex flex-wrap items-center gap-1 pointer-events-none"
+                  aria-label="Placed stickers"
+                >
+                  {dayPlacements.map((plc) => (
+                    <StickerPlacementItem
+                      key={plc.id}
+                      placement={plc}
+                      viewType="month"
+                      onMoveSticker={onMoveSticker}
+                      onRenameSticker={onRenameSticker}
+                      onDeletePlacement={onDeletePlacement}
+                      onTrashStateChange={onTrashStateChange}
+                    />
+                  ))}
+                </div>
+              )}
             </div>
           );
         })}
