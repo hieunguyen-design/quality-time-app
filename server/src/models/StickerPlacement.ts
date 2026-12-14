@@ -8,6 +8,7 @@ export interface IStickerPlacementDocument extends Document {
   emoji: string;
   x: number; // 0 - 100
   y: number; // 0 - 100
+  size: number; // 28 - 96, default 48
   createdAt: Date;
 }
 
@@ -55,6 +56,13 @@ const stickerPlacementSchema = new Schema<IStickerPlacementDocument>(
       min: 0,
       max: 100,
       default: 50
+    },
+    size: {
+      type: Number,
+      required: true,
+      min: 28,
+      max: 96,
+      default: 48
     },
     createdAt: {
       type: Date,

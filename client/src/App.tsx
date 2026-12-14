@@ -30,7 +30,6 @@ import { WeekView } from './views/WeekView';
 import { EventModal } from './components/EventModal';
 import { TrashBinDropZone } from './components/TrashBinDropZone';
 import { addMonths, addWeeks } from './utils/dateUtils';
-import { MousePointerClick } from 'lucide-react';
 
 export default function App() {
   const [currentDate, setCurrentDate] = useState<Date>(new Date());
@@ -147,7 +146,7 @@ export default function App() {
   };
 
   // Sticker actions
-  const handleCreateSticker = async (emoji: string, name: string) => {
+  const handleCreateSticker = async (emoji: string, name?: string) => {
     const newSticker = await createSticker(emoji, name);
     setStickers((prev) => [newSticker, ...prev]);
     setSelectedSticker(newSticker); // Automatically select so user can stamp immediately
@@ -194,6 +193,27 @@ export default function App() {
     } catch (err) {
       console.error('Failed to move sticker placement:', err);
       setPlacements(previous); // Rollback
+    }
+  };
+
+  // Resize sticker placement: optimistic update with rollback on failure
+  const handleResizePlacement = async (id: string, newSize: number) => {
+    const previous = placements;
+    setPlacements((prev) =>
+      prev.map((p) => (p.id === id ? { ...p, size: newSize } : p))
+    );
+
+    try {
+      const updated = await updateStickerPlacement(id, { size: newSize });
+      setPlacements((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, ...updated, size: updated?.size ?? newSize } : p
+        )
+      );
+    } catch (err) {
+      console.error('Failed to resize sticker placement:', err);
+      setPlacements(previous); // Rollback
+      throw err;
     }
   };
 
@@ -256,25 +276,6 @@ export default function App() {
         stickerCount={stickers.length}
       />
 
-      {/* Active Sticker Placement Alert Bar */}
-      {selectedSticker && (
-        <div className="bg-amber-500 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between shadow-xs z-20">
-          <div className="flex items-center space-x-2">
-            <MousePointerClick className="w-4 h-4 animate-bounce" />
-            <span>
-              Click on any date to place <strong className="underline">{selectedSticker.emoji} {selectedSticker.name}</strong>
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => setSelectedSticker(null)}
-            className="text-white hover:text-amber-100 bg-amber-600/70 hover:bg-amber-600 px-2 py-0.5 rounded text-[11px] transition-colors"
-          >
-            Cancel Placement
-          </button>
-        </div>
-      )}
-
       {/* Main Workspace (Sidebar + Calendar View + Stickers Panel) */}
       <div className="flex-1 flex overflow-hidden relative">
         <Sidebar
@@ -304,6 +305,7 @@ export default function App() {
               onMoveSticker={handleMoveSticker}
               onRenameSticker={handleRenamePlacement}
               onDeletePlacement={handleDeletePlacement}
+              onResizeSticker={handleResizePlacement}
               onTrashStateChange={handleTrashStateChange}
             />
           ) : (
@@ -318,6 +320,7 @@ export default function App() {
               onMoveSticker={handleMoveSticker}
               onRenameSticker={handleRenamePlacement}
               onDeletePlacement={handleDeletePlacement}
+              onResizeSticker={handleResizePlacement}
               onTrashStateChange={handleTrashStateChange}
             />
           )}

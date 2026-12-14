@@ -11,31 +11,37 @@ describe('Stickers Feature', () => {
       familyId: 'mock-family-1',
       emoji: '🍕',
       name: 'Pizza Night',
-      createdAt: '2026-12-12T00:00:00.000Z'
+      createdAt: '2026-12-12T00:00:00.000Z',
     },
     {
       id: 'stk_2',
       familyId: 'mock-family-1',
       emoji: '⚽',
       name: 'Soccer Game',
-      createdAt: '2026-12-12T00:00:00.000Z'
-    }
+      createdAt: '2026-12-12T00:00:00.000Z',
+    },
   ];
 
   beforeEach(() => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockImplementation((url: string, options?: RequestInit) => {
-        if (url.includes('/api/stickers') && (!options || options.method === 'GET')) {
+        if (
+          url.includes('/api/stickers') &&
+          (!options || options.method === 'GET')
+        ) {
           return Promise.resolve({
             ok: true,
-            json: async () => mockStickers
+            json: async () => mockStickers,
           });
         }
-        if (url.includes('/api/sticker-placements') && (!options || options.method === 'GET')) {
+        if (
+          url.includes('/api/sticker-placements') &&
+          (!options || options.method === 'GET')
+        ) {
           return Promise.resolve({
             ok: true,
-            json: async () => []
+            json: async () => [],
           });
         }
         if (url.includes('/api/stickers') && options?.method === 'POST') {
@@ -47,11 +53,14 @@ describe('Stickers Feature', () => {
               familyId: 'mock-family-1',
               emoji: body.emoji,
               name: body.name,
-              createdAt: new Date().toISOString()
-            })
+              createdAt: new Date().toISOString(),
+            }),
           });
         }
-        if (url.includes('/api/sticker-placements') && options?.method === 'POST') {
+        if (
+          url.includes('/api/sticker-placements') &&
+          options?.method === 'POST'
+        ) {
           const body = JSON.parse(options.body as string);
           return Promise.resolve({
             ok: true,
@@ -64,15 +73,15 @@ describe('Stickers Feature', () => {
               name: 'Pizza Night',
               x: body.x ?? 50,
               y: body.y ?? 50,
-              createdAt: new Date().toISOString()
-            })
+              createdAt: new Date().toISOString(),
+            }),
           });
         }
         return Promise.resolve({
           ok: true,
-          json: async () => ({})
+          json: async () => ({}),
         });
-      })
+      }),
     );
   });
 
@@ -91,7 +100,7 @@ describe('Stickers Feature', () => {
           onDeleteSticker={onDelete}
           isOpen={true}
           onClose={vi.fn()}
-        />
+        />,
       );
 
       expect(screen.getByText('Pizza Night')).toBeInTheDocument();
@@ -114,7 +123,7 @@ describe('Stickers Feature', () => {
           onDeleteSticker={vi.fn()}
           isOpen={true}
           onClose={vi.fn()}
-        />
+        />,
       );
 
       const nameInput = screen.getByLabelText(/Sticker Name/i);
@@ -146,9 +155,6 @@ describe('Stickers Feature', () => {
       // Select Pizza Night sticker
       fireEvent.click(screen.getByText('Pizza Night'));
 
-      // Active banner should appear
-      expect(screen.getByText(/Click on any date to place/i)).toBeInTheDocument();
-
       // Find day cells in MonthView and click one
       const dateCells = screen.getAllByRole('gridcell');
       expect(dateCells.length).toBeGreaterThan(0);
@@ -158,7 +164,9 @@ describe('Stickers Feature', () => {
 
       // Placed sticker emoji with aria-label should render
       await waitFor(() => {
-        expect(screen.getByLabelText('Pizza Night sticker')).toBeInTheDocument();
+        expect(
+          screen.getByLabelText('Pizza Night sticker'),
+        ).toBeInTheDocument();
       });
     });
   });

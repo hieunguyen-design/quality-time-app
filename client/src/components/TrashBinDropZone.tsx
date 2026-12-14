@@ -1,4 +1,5 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { Trash2 } from 'lucide-react';
 
 interface TrashBinDropZoneProps {
@@ -12,7 +13,7 @@ export const TrashBinDropZone: React.FC<TrashBinDropZoneProps> = ({
 }) => {
   if (!visible) return null;
 
-  return (
+  const content = (
     <div
       data-trash-bin="true"
       role="region"
@@ -29,4 +30,9 @@ export const TrashBinDropZone: React.FC<TrashBinDropZoneProps> = ({
       </span>
     </div>
   );
+
+  return typeof document !== 'undefined' && document.body
+    ? createPortal(content, document.body)
+    : content;
 };
+

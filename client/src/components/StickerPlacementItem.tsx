@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { StickerPlacement } from '@quality-time/shared';
 import { StickerPopover } from './StickerPopover';
 
-export const HOLD_TO_DELETE_MS = 3000;
+export const HOLD_TO_DELETE_MS = 1000;
 const DRAG_MOVE_THRESHOLD_PX = 5;
 
 type GestureMode = 'idle' | 'pressed' | 'dragging_move' | 'dragging_delete';
@@ -10,9 +11,13 @@ type GestureMode = 'idle' | 'pressed' | 'dragging_move' | 'dragging_delete';
 interface StickerPlacementItemProps {
   placement: StickerPlacement;
   viewType: 'month' | 'week';
-  onMoveSticker: (id: string, updates: { date: string; x?: number; y?: number }) => void;
+  onMoveSticker: (
+    id: string,
+    updates: { date: string; x?: number; y?: number },
+  ) => void;
   onRenameSticker: (id: string, newName: string) => Promise<void>;
   onDeletePlacement: (id: string) => Promise<void>;
+  onResizeSticker?: (id: string, size: number) => Promise<void>;
   onTrashStateChange?: (visible: boolean, isHovered: boolean) => void;
 }
 
@@ -22,219 +27,404 @@ export const StickerPlacementItem: React.FC<StickerPlacementItemProps> = ({
   onMoveSticker,
   onRenameSticker,
   onDeletePlacement,
-  onTrashStateChange
+  onResizeSticker,
+  onTrashStateChange,
 }) => {
   const [mode, setMode] = useState<GestureMode>('idle');
-  const modeRef = useRef<GestureMode>('idle');
-
-  const [pointerPos, setPointerPos] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
-  const [holdProgress, setHoldProgress] = useState<number>(0);
   const [popoverAnchor, setPopoverAnchor] = useState<DOMRect | null>(null);
 
+  const [previewSize, setPreviewSize] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (previewSize !== null && placement.size === previewSize) {
+      setPreviewSize(null);
+    }
+  }, [placement.size, previewSize]);
+
+  const effectiveSize = previewSize ?? placement.size ?? 48;
+
+  // Mutable drag state in useRef (never as effect dependencies)
   const itemRef = useRef<HTMLDivElement>(null);
-  const startPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const holdTimerRef = useRef<number | null>(null);
-  const progressIntervalRef = useRef<number | null>(null);
+  const floatingRef = useRef<HTMLDivElement>(null);
+  const startXRef = useRef<number>(0);
+  const startYRef = useRef<number>(0);
+  const lastXRef = useRef<number>(0);
+  const lastYRef = useRef<number>(0);
+  const lastPointerPosRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const currentModeRef = useRef<GestureMode>('idle');
+  const holdTimerIdRef = useRef<number | null>(null);
+  const hoveredDateRef = useRef<string | null>(null);
+  const isOverTrashRef = useRef<boolean>(false);
   const hoveredDateElRef = useRef<HTMLElement | null>(null);
+  const didDragRef = useRef<boolean>(false);
 
-  const setGestureMode = useCallback((newMode: GestureMode) => {
-    modeRef.current = newMode;
-    setMode(newMode);
-  }, []);
+  const listenersRef = useRef<{
+    move: ((e: PointerEvent) => void) | null;
+    up: ((e: PointerEvent) => void) | null;
+    cancel: (() => void) | null;
+    blur: (() => void) | null;
+  }>({
+    move: null,
+    up: null,
+    cancel: null,
+    blur: null,
+  });
 
-  // Clear all pending timers and progress animations
-  const clearTimers = useCallback(() => {
-    if (holdTimerRef.current !== null) {
-      window.clearTimeout(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-    if (progressIntervalRef.current !== null) {
-      window.clearInterval(progressIntervalRef.current);
-      progressIntervalRef.current = null;
-    }
-    setHoldProgress(0);
-  }, []);
+  const propsRef = useRef({
+    placement,
+    viewType,
+    onMoveSticker,
+    onRenameSticker,
+    onDeletePlacement,
+    onResizeSticker,
+    onTrashStateChange,
+  });
+  propsRef.current = {
+    placement,
+    viewType,
+    onMoveSticker,
+    onRenameSticker,
+    onDeletePlacement,
+    onResizeSticker,
+    onTrashStateChange,
+  };
 
   // Clear any hovered drop-target highlight
   const clearHoveredHighlight = useCallback(() => {
     if (hoveredDateElRef.current) {
-      hoveredDateElRef.current.classList.remove('ring-2', 'ring-indigo-400', 'bg-indigo-50/70');
+      hoveredDateElRef.current.classList.remove(
+        'ring-2',
+        'ring-indigo-400',
+        'bg-indigo-50/70',
+      );
       hoveredDateElRef.current = null;
     }
+    hoveredDateRef.current = null;
   }, []);
 
-  // Cleanup on unmount
+  // Update hovered date in move-drag mode (only called when date string changes)
+  const setHoveredDate = useCallback(
+    (nextDate: string | null, targetEl?: HTMLElement | null) => {
+      hoveredDateRef.current = nextDate;
+      if (hoveredDateElRef.current) {
+        hoveredDateElRef.current.classList.remove(
+          'ring-2',
+          'ring-indigo-400',
+          'bg-indigo-50/70',
+        );
+        hoveredDateElRef.current = null;
+      }
+      const el =
+        targetEl ||
+        (nextDate
+          ? (document.querySelector(
+              `[data-date="${nextDate}"]`,
+            ) as HTMLElement | null)
+          : null);
+      if (el) {
+        el.classList.add('ring-2', 'ring-indigo-400', 'bg-indigo-50/70');
+        hoveredDateElRef.current = el;
+      }
+    },
+    [],
+  );
+
+  // Check if pointer is over the fixed trash bin via getBoundingClientRect() with 16px forgiveness padding
+  const checkIsOverTrash = useCallback(
+    (clientX: number, clientY: number): boolean => {
+      const binEl = document.querySelector('[data-trash-bin="true"]');
+      if (!binEl) return false;
+      const rect = binEl.getBoundingClientRect();
+      const PADDING = 16;
+      if (rect.width > 0 || rect.height > 0) {
+        return (
+          clientX >= rect.left - PADDING &&
+          clientX <= rect.right + PADDING &&
+          clientY >= rect.top - PADDING &&
+          clientY <= rect.bottom + PADDING
+        );
+      }
+      // Fallback for tests/environments where JSDOM doesn't compute layout rects
+      if (typeof document.elementsFromPoint === 'function') {
+        return document.elementsFromPoint(clientX, clientY).includes(binEl);
+      }
+      return false;
+    },
+    [],
+  );
+
+  // Update trash hover state only when boolean value actually flips
+  const setIsOverTrash = useCallback((next: boolean) => {
+    isOverTrashRef.current = next;
+    propsRef.current.onTrashStateChange?.(true, next);
+  }, []);
+
+  // Single cleanup helper: removes window listeners, clears timer, resets modes and highlights
+  const cleanup = useCallback(() => {
+    if (holdTimerIdRef.current !== null) {
+      window.clearTimeout(holdTimerIdRef.current);
+      holdTimerIdRef.current = null;
+    }
+
+    if (listenersRef.current.move) {
+      window.removeEventListener('pointermove', listenersRef.current.move);
+      listenersRef.current.move = null;
+    }
+    if (listenersRef.current.up) {
+      window.removeEventListener('pointerup', listenersRef.current.up);
+      listenersRef.current.up = null;
+    }
+    if (listenersRef.current.cancel) {
+      window.removeEventListener('pointercancel', listenersRef.current.cancel);
+      listenersRef.current.cancel = null;
+    }
+    if (listenersRef.current.blur) {
+      window.removeEventListener('blur', listenersRef.current.blur);
+      listenersRef.current.blur = null;
+    }
+
+    clearHoveredHighlight();
+
+    if (
+      isOverTrashRef.current ||
+      currentModeRef.current === 'dragging_delete'
+    ) {
+      isOverTrashRef.current = false;
+      propsRef.current.onTrashStateChange?.(false, false);
+    }
+
+    currentModeRef.current = 'idle';
+    setMode('idle');
+  }, [clearHoveredHighlight]);
+
+  // Cleanup on component unmount
   useEffect(() => {
     return () => {
-      clearTimers();
-      clearHoveredHighlight();
+      cleanup();
     };
-  }, [clearTimers, clearHoveredHighlight]);
+  }, [cleanup]);
+
+  // Suppress trailing click after move-drag or delete-drag
+  useEffect(() => {
+    const handleWindowClickCapture = (e: MouseEvent) => {
+      if (didDragRef.current) {
+        e.stopPropagation();
+        e.preventDefault();
+        didDragRef.current = false;
+      }
+    };
+    window.addEventListener('click', handleWindowClickCapture, true);
+    return () => {
+      window.removeEventListener('click', handleWindowClickCapture, true);
+    };
+  }, []);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     // Only primary button (allow 0 or undefined in tests)
     if (e.button !== undefined && e.button !== 0) return;
+
+    // Ignore if originating from inside the popover
+    if ((e.target as HTMLElement)?.closest?.('[role="dialog"]')) return;
+
+    // Stop propagation so clicking an existing sticker doesn't trigger calendar click-to-place
     e.stopPropagation();
 
-    // Capture pointer safely
-    if (typeof e.currentTarget.setPointerCapture === 'function') {
-      try {
-        e.currentTarget.setPointerCapture(e.pointerId);
-      } catch {
-        // Ignored in test / unsupported environments
+    // Reset any previous state cleanly
+    cleanup();
+
+    const startX = e.clientX ?? 0;
+    const startY = e.clientY ?? 0;
+    startXRef.current = startX;
+    startYRef.current = startY;
+    lastXRef.current = startX;
+    lastYRef.current = startY;
+    lastPointerPosRef.current = { x: startX, y: startY };
+    didDragRef.current = false;
+    hoveredDateRef.current = null;
+    isOverTrashRef.current = false;
+
+    currentModeRef.current = 'pressed';
+    setMode('pressed');
+
+    // Single 2000ms timer for Hold-to-Trash (no JS interval/rAF loop)
+    holdTimerIdRef.current = window.setTimeout(() => {
+      holdTimerIdRef.current = null;
+      currentModeRef.current = 'dragging_delete';
+      didDragRef.current = true;
+      setMode('dragging_delete');
+      propsRef.current.onTrashStateChange?.(true, false);
+      if (floatingRef.current) {
+        floatingRef.current.style.transform = `translate3d(${lastXRef.current}px, ${lastYRef.current}px, 0) translate(-50%, -50%)`;
       }
-    }
-
-    startPosRef.current = { x: e.clientX, y: e.clientY };
-    setPointerPos({ x: e.clientX, y: e.clientY });
-    setGestureMode('pressed');
-
-    clearTimers();
-
-    // Subtle progress indicator update
-    const startTime = Date.now();
-    progressIntervalRef.current = window.setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const progress = Math.min(1, elapsed / HOLD_TO_DELETE_MS);
-      setHoldProgress(progress);
-    }, 50);
-
-    // 3000ms timer for Hold-to-Trash
-    holdTimerRef.current = window.setTimeout(() => {
-      clearTimers();
-      setGestureMode('dragging_delete');
-      onTrashStateChange?.(true, false);
     }, HOLD_TO_DELETE_MS);
-  };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (modeRef.current === 'idle') return;
-    e.stopPropagation();
+    // Window pointer listeners attached imperatively in onPointerDown
+    const onWindowPointerMove = (moveEvt: PointerEvent) => {
+      if (currentModeRef.current === 'idle') return;
+      moveEvt.stopPropagation();
 
-    const currentX = e.clientX ?? 0;
-    const currentY = e.clientY ?? 0;
-    setPointerPos({ x: currentX, y: currentY });
+      const currentX = moveEvt.clientX ?? 0;
+      const currentY = moveEvt.clientY ?? 0;
+      lastXRef.current = currentX;
+      lastYRef.current = currentY;
+      lastPointerPosRef.current = { x: currentX, y: currentY };
 
-    const dist = Math.hypot(
-      currentX - startPosRef.current.x,
-      currentY - startPosRef.current.y
-    );
+      const dist = Math.hypot(
+        currentX - startXRef.current,
+        currentY - startYRef.current,
+      );
 
-    // If pressed and moved >= 5px before 3000ms -> transition to MOVE DRAG
-    if (modeRef.current === 'pressed' && dist >= DRAG_MOVE_THRESHOLD_PX) {
-      clearTimers();
-      setGestureMode('dragging_move');
-    }
-
-    if (modeRef.current === 'dragging_move') {
-      // Highlight hovered [data-date] drop target
-      const elements = document.elementsFromPoint(currentX, currentY);
-      const targetEl = elements.find((el) => el.hasAttribute('data-date')) as HTMLElement | undefined;
-
-      if (targetEl !== hoveredDateElRef.current) {
-        clearHoveredHighlight();
-        if (targetEl) {
-          targetEl.classList.add('ring-2', 'ring-indigo-400', 'bg-indigo-50/70');
-          hoveredDateElRef.current = targetEl;
+      // If pressed and moved >= 5px before 2000ms -> transition to MOVE DRAG
+      if (
+        currentModeRef.current === 'pressed' &&
+        dist >= DRAG_MOVE_THRESHOLD_PX
+      ) {
+        if (holdTimerIdRef.current !== null) {
+          window.clearTimeout(holdTimerIdRef.current);
+          holdTimerIdRef.current = null;
+        }
+        currentModeRef.current = 'dragging_move';
+        didDragRef.current = true;
+        setMode('dragging_move');
+        if (floatingRef.current) {
+          floatingRef.current.style.transform = `translate3d(${currentX}px, ${currentY}px, 0) translate(-50%, -50%)`;
         }
       }
-    } else if (modeRef.current === 'dragging_delete') {
-      // Highlight trash bin if hovered
-      const elements = document.elementsFromPoint(currentX, currentY);
-      const isOverTrash = elements.some((el) => el.hasAttribute('data-trash-bin'));
-      onTrashStateChange?.(true, isOverTrash);
-    }
-  };
 
-  const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (modeRef.current === 'idle') return;
-    e.stopPropagation();
-
-    if (typeof e.currentTarget.releasePointerCapture === 'function') {
-      try {
-        e.currentTarget.releasePointerCapture(e.pointerId);
-      } catch {
-        // Ignored
+      // Position floating sticker directly via DOM ref to avoid re-rendering React on every pixel
+      if (floatingRef.current) {
+        floatingRef.current.style.transform = `translate3d(${currentX}px, ${currentY}px, 0) translate(-50%, -50%)`;
       }
-    }
 
-    clearTimers();
-    clearHoveredHighlight();
+      if (currentModeRef.current === 'dragging_move') {
+        const elements = document.elementsFromPoint(currentX, currentY);
+        const targetEl = elements.find((el) => el.hasAttribute('data-date')) as
+          | HTMLElement
+          | undefined;
+        const nextDate = targetEl?.getAttribute('data-date') ?? null;
 
-    const currentMode = modeRef.current;
-    const currentX = e.clientX ?? 0;
-    const currentY = e.clientY ?? 0;
-    const dist = Math.hypot(
-      currentX - startPosRef.current.x,
-      currentY - startPosRef.current.y
-    );
-
-    setGestureMode('idle');
-    onTrashStateChange?.(false, false);
-
-    // 1. SHORT CLICK (< 5px movement and released before 3000ms hold)
-    if (currentMode === 'pressed' && dist < DRAG_MOVE_THRESHOLD_PX) {
-      if (itemRef.current) {
-        setPopoverAnchor(itemRef.current.getBoundingClientRect());
+        // Only call setHoveredDate when [data-date] string actually changes
+        if (nextDate !== hoveredDateRef.current) {
+          setHoveredDate(nextDate, targetEl);
+        }
+      } else if (currentModeRef.current === 'dragging_delete') {
+        // Query [data-trash-bin="true"] bounding rect (no elementsFromPoint on pointermove)
+        const isOver = checkIsOverTrash(currentX, currentY);
+        if (isOver !== isOverTrashRef.current) {
+          setIsOverTrash(isOver);
+        }
       }
-      return;
-    }
+    };
 
-    // 2. MOVE DRAG
-    if (currentMode === 'dragging_move') {
-      const elements = document.elementsFromPoint(currentX, currentY);
-      const targetEl = elements.find((el) => el.hasAttribute('data-date')) as HTMLElement | undefined;
+    const onWindowPointerUp = (upEvt: PointerEvent) => {
+      if (currentModeRef.current === 'idle') return;
+      upEvt.stopPropagation();
 
-      if (!targetEl) {
-        // Dropped outside calendar -> snap back
+      const currentMode = currentModeRef.current;
+      const currentX = upEvt.clientX ?? 0;
+      const currentY = upEvt.clientY ?? 0;
+      const dist = Math.hypot(
+        currentX - startXRef.current,
+        currentY - startYRef.current,
+      );
+
+      // 1. SHORT CLICK (< 5px movement and released before 2000ms hold)
+      if (currentMode === 'pressed' && dist < DRAG_MOVE_THRESHOLD_PX) {
+        cleanup();
+        if (itemRef.current) {
+          const rect = itemRef.current.getBoundingClientRect();
+          setPopoverAnchor((prev) => (prev ? null : rect));
+        }
         return;
       }
 
-      const targetDate = targetEl.getAttribute('data-date');
-      if (!targetDate) return;
+      // 2. MOVE DRAG
+      if (currentMode === 'dragging_move') {
+        const elements = document.elementsFromPoint(currentX, currentY);
+        const targetEl = elements.find((el) => el.hasAttribute('data-date')) as
+          | HTMLElement
+          | undefined;
+        const targetDate = targetEl?.getAttribute('data-date');
 
-      if (viewType === 'month') {
-        // MonthView: if dropped on different date, move it; if same date or outside, snap back
-        if (targetDate !== placement.date) {
-          onMoveSticker(placement.id, { date: targetDate });
+        cleanup();
+
+        if (!targetEl || !targetDate) {
+          // Dropped outside calendar -> snap back
+          return;
         }
-      } else {
-        // WeekView: calculate clamped 0-100% x/y from column body
-        const rect = targetEl.getBoundingClientRect();
-        const width = rect.width || 1;
-        const height = rect.height || 1;
-        const xPercent = Math.max(0, Math.min(100, Math.round(((currentX - rect.left) / width) * 100)));
-        const yPercent = Math.max(0, Math.min(100, Math.round(((currentY - rect.top) / height) * 100)));
 
-        onMoveSticker(placement.id, {
-          date: targetDate,
-          x: xPercent,
-          y: yPercent
-        });
+        const {
+          viewType: currentViewType,
+          placement: currentPlacement,
+          onMoveSticker: currentOnMove,
+        } = propsRef.current;
+        if (currentViewType === 'month') {
+          if (targetDate !== currentPlacement.date) {
+            currentOnMove(currentPlacement.id, { date: targetDate });
+          }
+        } else {
+          const rect = targetEl.getBoundingClientRect();
+          const width = rect.width || 1;
+          const height = rect.height || 1;
+          const xPercent = Math.max(
+            0,
+            Math.min(100, Math.round(((currentX - rect.left) / width) * 100)),
+          );
+          const yPercent = Math.max(
+            0,
+            Math.min(100, Math.round(((currentY - rect.top) / height) * 100)),
+          );
+
+          currentOnMove(currentPlacement.id, {
+            date: targetDate,
+            x: xPercent,
+            y: yPercent,
+          });
+        }
+        return;
       }
-      return;
-    }
 
-    // 3. HOLD-TO-TRASH DELETE DRAG
-    if (currentMode === 'dragging_delete') {
-      const elements = document.elementsFromPoint(currentX, currentY);
-      const isOverTrash = elements.some((el) => el.hasAttribute('data-trash-bin'));
-
-      if (isOverTrash) {
-        onDeletePlacement(placement.id);
+      // 3. HOLD-TO-TRASH DELETE DRAG
+      if (currentMode === 'dragging_delete') {
+        const isOver = checkIsOverTrash(currentX, currentY);
+        cleanup();
+        if (isOver) {
+          propsRef.current.onDeletePlacement(propsRef.current.placement.id);
+        }
+        return;
       }
-      // If released elsewhere, snaps back without changing date
-    }
-  };
 
-  const handlePointerCancel = () => {
-    clearTimers();
-    clearHoveredHighlight();
-    setGestureMode('idle');
-    onTrashStateChange?.(false, false);
+      cleanup();
+    };
+
+    const onWindowPointerCancel = () => {
+      cleanup();
+    };
+
+    const onWindowBlur = () => {
+      cleanup();
+    };
+
+    listenersRef.current = {
+      move: onWindowPointerMove,
+      up: onWindowPointerUp,
+      cancel: onWindowPointerCancel,
+      blur: onWindowBlur,
+    };
+
+    window.addEventListener('pointermove', onWindowPointerMove);
+    window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
+    window.addEventListener('blur', onWindowBlur);
   };
 
   const isDragging = mode === 'dragging_move' || mode === 'dragging_delete';
+
+  useEffect(() => {
+    if (isDragging && floatingRef.current) {
+      floatingRef.current.style.transform = `translate3d(${lastXRef.current}px, ${lastYRef.current}px, 0) translate(-50%, -50%)`;
+    }
+  }, [isDragging]);
 
   // Base styles depending on view type
   const baseStyle: React.CSSProperties =
@@ -244,12 +434,19 @@ export const StickerPlacementItem: React.FC<StickerPlacementItemProps> = ({
           left: `${placement.x}%`,
           top: `${placement.y}%`,
           transform: 'translate(-50%, -50%)',
-          pointerEvents: 'auto',
-          touchAction: 'none'
+          fontSize: `${effectiveSize}px`,
+          pointerEvents: isDragging ? 'none' : 'auto',
+          touchAction: 'none',
+          background: 'transparent',
+          border: 'none',
+          opacity: isDragging ? 0 : 1,
         }
       : {
-          pointerEvents: 'auto',
-          touchAction: 'none'
+          pointerEvents: isDragging ? 'none' : 'auto',
+          touchAction: 'none',
+          background: 'transparent',
+          border: 'none',
+          opacity: isDragging ? 0 : 1,
         };
 
   return (
@@ -258,74 +455,158 @@ export const StickerPlacementItem: React.FC<StickerPlacementItemProps> = ({
       <div
         ref={itemRef}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
-        onPointerUp={handlePointerUp}
-        onPointerCancel={handlePointerCancel}
+        onClick={(e) => {
+          e.stopPropagation();
+          if (didDragRef.current) {
+            e.preventDefault();
+            didDragRef.current = false;
+          }
+        }}
         onContextMenu={(e) => e.preventDefault()}
         style={baseStyle}
-        role="button"
+        role='button'
         tabIndex={0}
         aria-label={`${placement.name} sticker`}
-        title={`${placement.name} (Click to edit, drag to move, hold 3s to trash)`}
-        className={`relative inline-flex items-center justify-center cursor-grab active:cursor-grabbing select-none transition-transform ${
-          isDragging ? 'opacity-25 scale-90' : 'hover:scale-115'
-        } ${
+        title={mode === 'idle' ? placement.name : undefined}
+        className={`relative inline-flex items-center justify-center cursor-grab active:cursor-grabbing select-none transition-transform bg-transparent border-0 shadow-none p-0 ${
           viewType === 'month'
-            ? 'p-0.5 rounded-md bg-white/95 border border-slate-200/90 shadow-2xs'
-            : 'p-1 rounded-lg bg-white/95 border border-slate-200 shadow-xs ring-1 ring-slate-900/5'
+            ? 'sticker-die-cut-month'
+            : 'sticker-die-cut-week'
+        } ${isDragging ? 'opacity-0 pointer-events-none is-dragging' : 'hover:scale-110'} ${
+          mode === 'pressed' ? 'is-active' : ''
         }`}
       >
-        {/* Hold progress ring indicator */}
-        {mode === 'pressed' && holdProgress > 0 && (
-          <div
-            className="absolute inset-0 rounded-full border-2 border-red-500 animate-pulse pointer-events-none"
-            style={{
-              clipPath: `inset(${100 - holdProgress * 100}% 0 0 0)`
-            }}
-          />
+        {/* Hold progress ring indicator driven purely by CSS animation */}
+        {mode === 'pressed' && (
+          <>
+            <style>{`
+              @keyframes holdProgressRingAnim {
+                from {
+                  stroke-dashoffset: 125.66;
+                }
+                to {
+                  stroke-dashoffset: 0;
+                }
+              }
+            `}</style>
+            <svg
+              style={{
+                position: 'absolute',
+                left: '50%',
+                top: '50%',
+                transform: 'translate(-50%, -50%)',
+                width: 'calc(100% + 12px)',
+                height: 'calc(100% + 12px)',
+                minWidth: '36px',
+                minHeight: '36px',
+                pointerEvents: 'none',
+              }}
+              className='overflow-visible'
+              viewBox='0 0 44 44'
+              aria-hidden='true'
+            >
+              <circle
+                cx='22'
+                cy='22'
+                r='20'
+                fill='none'
+                stroke='#ef4444'
+                strokeWidth='2.5'
+                strokeDasharray='125.66'
+                strokeDashoffset='125.66'
+                transform='rotate(-90 22 22)'
+                style={{
+                  animation: `holdProgressRingAnim ${HOLD_TO_DELETE_MS}ms linear forwards`,
+                }}
+              />
+            </svg>
+          </>
         )}
 
         <span
-          className={`leading-none ${
-            viewType === 'month' ? 'text-sm' : 'text-base sm:text-lg'
-          }`}
+          className={`leading-none select-none inline-block transition-transform duration-100 ${
+            mode === 'pressed' ? 'scale-95' : ''
+          } ${viewType === 'month' ? 'text-base' : ''}`}
+          style={
+            viewType === 'week' ? { fontSize: `${effectiveSize}px` } : undefined
+          }
         >
           {placement.emoji}
         </span>
       </div>
 
-      {/* Floating Clone Under Cursor when Dragging */}
-      {isDragging && (
-        <div
-          style={{
-            position: 'fixed',
-            left: `${pointerPos.x}px`,
-            top: `${pointerPos.y}px`,
-            transform: 'translate(-50%, -50%)',
-            pointerEvents: 'none',
-            zIndex: 9999
-          }}
-          className={`flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl shadow-2xl backdrop-blur-xs border transition-all animate-in zoom-in-110 duration-100 ${
-            mode === 'dragging_delete'
-              ? 'bg-red-500 text-white border-red-600 scale-125 ring-4 ring-red-300'
-              : 'bg-white text-slate-900 border-slate-300 scale-110 ring-2 ring-indigo-400'
-          }`}
-        >
-          <span className="text-2xl leading-none">{placement.emoji}</span>
-          <span className="text-xs font-bold truncate max-w-[120px]">
-            {placement.name}
-          </span>
-        </div>
-      )}
+      {/* Floating Clone Under Cursor when Dragging Portaled to document.body */}
+      {isDragging &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={(el) => {
+              floatingRef.current = el;
+              if (el) {
+                el.style.transform = `translate3d(${lastXRef.current}px, ${lastYRef.current}px, 0) translate(-50%, -50%)`;
+              }
+            }}
+            style={{
+              position: 'fixed',
+              left: 0,
+              top: 0,
+              margin: 0,
+              pointerEvents: 'none',
+              zIndex: 60,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              lineHeight: 1,
+              transform: `translate3d(${lastXRef.current}px, ${lastYRef.current}px, 0) translate(-50%, -50%)`,
+            }}
+          >
+            <span
+              className={`select-none leading-none inline-flex items-center justify-center transition-transform duration-100 ${
+                mode === 'dragging_delete' ? 'scale-125' : 'scale-110'
+              } ${viewType === 'month' ? 'text-2xl' : ''}`}
+              style={{
+                fontSize:
+                  viewType === 'week' ? `${effectiveSize}px` : undefined,
+                transform:
+                  mode === 'dragging_delete' ? 'scale(1.25)' : 'scale(1.1)',
+                filter:
+                  mode === 'dragging_delete'
+                    ? 'drop-shadow(0 4px 12px rgba(239, 68, 68, 0.6))'
+                    : 'drop-shadow(0 4px 10px rgba(0, 0, 0, 0.25))',
+              }}
+            >
+              {placement.emoji}
+            </span>
+          </div>,
+          document.body,
+        )}
 
       {/* Popover on Short Click */}
       {popoverAnchor && (
         <StickerPopover
-          placement={placement}
+          placement={{
+            ...placement,
+            size: effectiveSize,
+          }}
           anchorRect={popoverAnchor}
+          anchorEl={itemRef.current}
           onRename={onRenameSticker}
           onDelete={onDeletePlacement}
-          onClose={() => setPopoverAnchor(null)}
+          onResize={async (id, size) => {
+            try {
+              if (onResizeSticker) {
+                await onResizeSticker(id, size);
+              }
+            } finally {
+              setPreviewSize(null);
+            }
+          }}
+          onPreviewResize={(size) => {
+            setPreviewSize(size);
+          }}
+          onClose={() => {
+            setPopoverAnchor(null);
+          }}
         />
       )}
     </>

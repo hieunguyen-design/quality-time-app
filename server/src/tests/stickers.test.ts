@@ -38,6 +38,24 @@ describe('Sticker and StickerPlacement REST API', () => {
       expect(res.body.familyId).toBe('mock-family-1');
     });
 
+    it('creates a new reusable sticker with auto-assigned name when name is empty', async () => {
+      const res = await request(app)
+        .post('/api/stickers')
+        .send({ emoji: '🍕' });
+
+      expect(res.status).toBe(201);
+      expect(res.body).toHaveProperty('id');
+      expect(res.body.emoji).toBe('🍕');
+      expect(res.body.name).toBe('Pizza');
+
+      // Test fallback for non-emoji / unknown
+      const resFallback = await request(app)
+        .post('/api/stickers')
+        .send({ emoji: '🛸✨' });
+      expect(resFallback.status).toBe(201);
+      expect(resFallback.body.name).toBe('Sticker');
+    });
+
     it('rejects duplicate stickers in the same family', async () => {
       await request(app)
         .post('/api/stickers')
@@ -127,6 +145,20 @@ describe('Sticker and StickerPlacement REST API', () => {
       expect(res.body.name).toBe('Pizza Night');
       expect(res.body.x).toBe(100);
       expect(res.body.y).toBe(0);
+      expect(res.body.size).toBe(48); // default size
+    });
+
+    it('creates placement with custom size clamped to [28, 96]', async () => {
+      const res = await request(app)
+        .post('/api/sticker-placements')
+        .send({
+          stickerId: testStickerId,
+          date: '2026-12-15',
+          size: 150 // Should clamp to 96
+        });
+
+      expect(res.status).toBe(201);
+      expect(res.body.size).toBe(96);
     });
 
     it('validates date format YYYY-MM-DD on placement creation', async () => {
@@ -171,13 +203,14 @@ describe('Sticker and StickerPlacement REST API', () => {
 
       const patchRes = await request(app)
         .patch(`/api/sticker-placements/${placementId}`)
-        .send({ date: '2026-12-16', x: 25, y: 75, name: 'Extra Cheese Pizza' });
+        .send({ date: '2026-12-16', x: 25, y: 75, name: 'Extra Cheese Pizza', size: 64 });
 
       expect(patchRes.status).toBe(200);
       expect(patchRes.body.date).toBe('2026-12-16');
       expect(patchRes.body.x).toBe(25);
       expect(patchRes.body.y).toBe(75);
       expect(patchRes.body.name).toBe('Extra Cheese Pizza');
+      expect(patchRes.body.size).toBe(64);
 
       // Invalid date patch
       const invalidPatch = await request(app)

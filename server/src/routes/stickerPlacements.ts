@@ -46,7 +46,7 @@ router.get('/', async (req: Request, res: Response) => {
 // POST /api/sticker-placements
 router.post('/', async (req: Request, res: Response) => {
   try {
-    const { stickerId, date, name, emoji, x, y } = req.body;
+    const { stickerId, date, name, emoji, x, y, size } = req.body;
 
     if (!stickerId || !Types.ObjectId.isValid(stickerId)) {
       return res.status(400).json({ error: 'Valid stickerId is required' });
@@ -81,6 +81,12 @@ router.post('/', async (req: Request, res: Response) => {
       posY = Math.max(0, Math.min(100, y));
     }
 
+    // Validate and clamp size to [28, 96], default 48
+    let sizeVal = 48;
+    if (typeof size === 'number' && !isNaN(size)) {
+      sizeVal = Math.max(28, Math.min(96, Math.round(size)));
+    }
+
     const placement = await StickerPlacement.create({
       familyId: MOCK_FAMILY_ID,
       stickerId: sticker._id,
@@ -88,7 +94,8 @@ router.post('/', async (req: Request, res: Response) => {
       name: placementName,
       emoji: placementEmoji,
       x: posX,
-      y: posY
+      y: posY,
+      size: sizeVal
     });
 
     res.status(201).json(placement);
@@ -143,6 +150,15 @@ router.patch('/:id', async (req: Request, res: Response) => {
         return res.status(400).json({ error: 'name must be a non-empty string' });
       }
       updates.name = name.trim();
+    }
+
+    // Validate and clamp size if provided (28 - 96)
+    if ('size' in req.body) {
+      const { size } = req.body;
+      if (typeof size !== 'number' || isNaN(size)) {
+        return res.status(400).json({ error: 'size must be a number between 28 and 96' });
+      }
+      updates.size = Math.max(28, Math.min(96, Math.round(size)));
     }
 
     const updatedPlacement = await StickerPlacement.findOneAndUpdate(

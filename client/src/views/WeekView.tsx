@@ -25,6 +25,7 @@ interface WeekViewProps {
   onMoveSticker: (id: string, updates: { date: string; x?: number; y?: number }) => void;
   onRenameSticker: (id: string, newName: string) => Promise<void>;
   onDeletePlacement: (id: string) => Promise<void>;
+  onResizeSticker?: (id: string, size: number) => Promise<void>;
   onTrashStateChange?: (visible: boolean, isHovered: boolean) => void;
 }
 
@@ -40,6 +41,7 @@ export const WeekView: React.FC<WeekViewProps> = ({
   onMoveSticker,
   onRenameSticker,
   onDeletePlacement,
+  onResizeSticker,
   onTrashStateChange
 }) => {
   const weekDays = getWeekDays(currentDate);
@@ -130,6 +132,7 @@ export const WeekView: React.FC<WeekViewProps> = ({
                     onMoveSticker={onMoveSticker}
                     onRenameSticker={onRenameSticker}
                     onDeletePlacement={onDeletePlacement}
+                    onResizeSticker={onResizeSticker}
                     onTrashStateChange={onTrashStateChange}
                   />
                 ))}

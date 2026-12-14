@@ -24,6 +24,7 @@ interface MonthViewProps {
   onMoveSticker: (id: string, updates: { date: string; x?: number; y?: number }) => void;
   onRenameSticker: (id: string, newName: string) => Promise<void>;
   onDeletePlacement: (id: string) => Promise<void>;
+  onResizeSticker?: (id: string, size: number) => Promise<void>;
   onTrashStateChange?: (visible: boolean, isHovered: boolean) => void;
 }
 
@@ -41,6 +42,7 @@ export const MonthView: React.FC<MonthViewProps> = ({
   onMoveSticker,
   onRenameSticker,
   onDeletePlacement,
+  onResizeSticker,
   onTrashStateChange
 }) => {
   const days = getCalendarDaysForMonth(currentDate);
@@ -186,6 +188,7 @@ export const MonthView: React.FC<MonthViewProps> = ({
                       onMoveSticker={onMoveSticker}
                       onRenameSticker={onRenameSticker}
                       onDeletePlacement={onDeletePlacement}
+                      onResizeSticker={onResizeSticker}
                       onTrashStateChange={onTrashStateChange}
                     />
                   ))}

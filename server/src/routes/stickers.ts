@@ -1,6 +1,7 @@
 import { Router, Request, Response } from 'express';
 import { Sticker, StickerPlacement } from '../models';
 import { Types } from 'mongoose';
+import { resolveEmojiName } from '../utils/emoji';
 
 const router = Router();
 const MOCK_FAMILY_ID = 'mock-family-1';
@@ -22,13 +23,19 @@ router.post('/', async (req: Request, res: Response) => {
     const { emoji, name } = req.body;
 
     const trimmedEmoji = typeof emoji === 'string' ? emoji.trim() : '';
-    const trimmedName = typeof name === 'string' ? name.trim() : '';
 
     if (!trimmedEmoji) {
       return res.status(400).json({ error: 'Emoji is required' });
     }
 
-    if (!trimmedName || trimmedName.length < 1 || trimmedName.length > 24) {
+    let finalName = typeof name === 'string' ? name.trim() : '';
+
+    // If no name provided, auto-assign from emoji
+    if (!finalName) {
+      finalName = resolveEmojiName(trimmedEmoji);
+    }
+
+    if (finalName.length < 1 || finalName.length > 24) {
       return res.status(400).json({ error: 'Sticker name must be between 1 and 24 characters' });
     }
 
@@ -36,19 +43,19 @@ router.post('/', async (req: Request, res: Response) => {
     const existing = await Sticker.findOne({
       familyId: MOCK_FAMILY_ID,
       emoji: trimmedEmoji,
-      name: trimmedName
+      name: finalName
     });
 
     if (existing) {
       return res.status(400).json({
-        error: `A sticker with the emoji "${trimmedEmoji}" and name "${trimmedName}" already exists.`
+        error: `A sticker with the emoji "${trimmedEmoji}" and name "${finalName}" already exists.`
       });
     }
 
     const sticker = await Sticker.create({
       familyId: MOCK_FAMILY_ID,
       emoji: trimmedEmoji,
-      name: trimmedName
+      name: finalName
     });
 
     res.status(201).json(sticker);

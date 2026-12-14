@@ -1,15 +1,25 @@
-import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { StickerPlacementItem, HOLD_TO_DELETE_MS } from '../components/StickerPlacementItem';
+import {
+  StickerPlacementItem,
+  HOLD_TO_DELETE_MS,
+} from '../components/StickerPlacementItem';
 import { StickerPlacement } from '@quality-time/shared';
 
 function dispatchPointer(
   el: HTMLElement,
   type: 'pointerdown' | 'pointermove' | 'pointerup' | 'pointercancel',
-  init: PointerEventInit = {}
+  init: PointerEventInit = {},
 ) {
-  const evt = new PointerEvent(type, { bubbles: true, cancelable: true, button: 0, ...init });
-  el.dispatchEvent(evt);
+  act(() => {
+    const evt = new PointerEvent(type, {
+      bubbles: true,
+      cancelable: true,
+      button: 0,
+      ...init,
+    });
+    el.dispatchEvent(evt);
+  });
 }
 
 describe('Sticker Gestures (Part 2)', () => {
@@ -22,7 +32,8 @@ describe('Sticker Gestures (Part 2)', () => {
     emoji: '🍕',
     x: 50,
     y: 50,
-    createdAt: '2026-12-14T00:00:00.000Z'
+    size: 48,
+    createdAt: '2026-12-14T00:00:00.000Z',
   };
 
   beforeEach(() => {
@@ -43,14 +54,16 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
 
       // Pointer down and up in the same spot
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
@@ -58,7 +71,9 @@ describe('Sticker Gestures (Part 2)', () => {
 
       // Popover dialog should open
       expect(screen.getByRole('dialog')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: /Remove/i })).toBeInTheDocument();
+      expect(
+        screen.getByRole('button', { name: /Remove/i }),
+      ).toBeInTheDocument();
       expect(screen.getByLabelText(/Rename Sticker/i)).toBeInTheDocument();
     });
 
@@ -70,14 +85,16 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
       dispatchPointer(stickerEl, 'pointerup', { clientX: 100, clientY: 100 });
 
@@ -87,9 +104,8 @@ describe('Sticker Gestures (Part 2)', () => {
       const saveBtn = screen.getByRole('button', { name: /Save name/i });
       fireEvent.click(saveBtn);
 
-      await waitFor(() => {
-        expect(onRename).toHaveBeenCalledWith('plc_1', 'Deep Dish Night');
-      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(onRename).toHaveBeenCalledWith('plc_1', 'Deep Dish Night');
     });
 
     it('deletes a sticker via popover remove button', async () => {
@@ -100,23 +116,24 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
       dispatchPointer(stickerEl, 'pointerup', { clientX: 100, clientY: 100 });
 
       const removeBtn = screen.getByRole('button', { name: /Remove/i });
       fireEvent.click(removeBtn);
 
-      await waitFor(() => {
-        expect(onDelete).toHaveBeenCalledWith('plc_1');
-      });
+      await vi.advanceTimersByTimeAsync(10);
+      expect(onDelete).toHaveBeenCalledWith('plc_1');
     });
   });
 
@@ -136,14 +153,16 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
 
       // Pointer down at 100, 100
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
@@ -173,7 +192,7 @@ describe('Sticker Gestures (Part 2)', () => {
         width: 100,
         height: 500,
         right: 300,
-        bottom: 600
+        bottom: 600,
       });
       document.body.appendChild(targetColumn);
 
@@ -182,14 +201,16 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="week"
+          viewType='week'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
 
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
       dispatchPointer(stickerEl, 'pointermove', { clientX: 250, clientY: 200 }); // x = (250-200)/100 = 50%, y = (200-100)/500 = 20%
@@ -198,15 +219,15 @@ describe('Sticker Gestures (Part 2)', () => {
       expect(onMove).toHaveBeenCalledWith('plc_1', {
         date: '2026-12-15',
         x: 50,
-        y: 20
+        y: 20,
       });
 
       document.body.removeChild(targetColumn);
     });
   });
 
-  describe('Hold-to-Trash interaction (stationary for 3000ms)', () => {
-    it('enters delete-drag mode after 3000ms hold and deletes on trash drop', () => {
+  describe('Hold-to-Trash interaction (stationary for 2000ms)', () => {
+    it('enters delete-drag mode after 2000ms hold and deletes on trash drop', () => {
       const onMove = vi.fn();
       const onRename = vi.fn();
       const onDelete = vi.fn();
@@ -219,20 +240,22 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={onMove}
           onRenameSticker={onRename}
           onDeletePlacement={onDelete}
           onTrashStateChange={onTrashStateChange}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
 
       // Pointer down stationary
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
 
-      // Fast-forward 3000ms
+      // Fast-forward 2000ms
       act(() => {
         vi.advanceTimersByTime(HOLD_TO_DELETE_MS);
       });
@@ -263,15 +286,17 @@ describe('Sticker Gestures (Part 2)', () => {
       render(
         <StickerPlacementItem
           placement={mockPlacement}
-          viewType="month"
+          viewType='month'
           onMoveSticker={vi.fn()}
           onRenameSticker={vi.fn()}
           onDeletePlacement={onDelete}
           onTrashStateChange={onTrashStateChange}
-        />
+        />,
       );
 
-      const stickerEl = screen.getByRole('button', { name: /Pizza Night sticker/i });
+      const stickerEl = screen.getByRole('button', {
+        name: /Pizza Night sticker/i,
+      });
 
       dispatchPointer(stickerEl, 'pointerdown', { clientX: 100, clientY: 100 });
 

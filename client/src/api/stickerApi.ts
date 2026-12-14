@@ -11,11 +11,11 @@ export async function fetchStickers(): Promise<Sticker[]> {
   return res.json();
 }
 
-export async function createSticker(emoji: string, name: string): Promise<Sticker> {
+export async function createSticker(emoji: string, name?: string): Promise<Sticker> {
   const res = await fetch(`${BASE_URL}/stickers`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ emoji, name })
+    body: JSON.stringify({ emoji, ...(name !== undefined ? { name } : {}) })
   });
 
   const data = await res.json().catch(() => ({}));
@@ -59,6 +59,7 @@ export async function createStickerPlacement(payload: {
   emoji?: string;
   x?: number;
   y?: number;
+  size?: number;
 }): Promise<StickerPlacement> {
   const res = await fetch(`${BASE_URL}/sticker-placements`, {
     method: 'POST',
@@ -75,7 +76,7 @@ export async function createStickerPlacement(payload: {
 
 export async function updateStickerPlacement(
   id: string,
-  updates: Partial<{ date: string; x: number; y: number; name: string }>
+  updates: Partial<{ date: string; x: number; y: number; name: string; size: number }>
 ): Promise<StickerPlacement> {
   const res = await fetch(`${BASE_URL}/sticker-placements/${id}`, {
     method: 'PATCH',

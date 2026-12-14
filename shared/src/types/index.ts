@@ -59,6 +59,7 @@ export interface StickerPlacement {
   emoji: string;
   x: number; // 0 - 100
   y: number; // 0 - 100
+  size: number; // in px, default 48, clamped 28-96
   createdAt: string;
 }
 
