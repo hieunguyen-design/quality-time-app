@@ -2,12 +2,13 @@ import request from 'supertest';
 import app from '../app';
 import { connectDB, disconnectDB } from '../config/db';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { createTestMongoServer } from './mongoTestHelper';
 
 describe('GET /api/health', () => {
   let mongoServer: MongoMemoryServer;
 
   beforeAll(async () => {
-    mongoServer = await MongoMemoryServer.create();
+    mongoServer = await createTestMongoServer();
     const uri = mongoServer.getUri();
     await connectDB(uri);
   });

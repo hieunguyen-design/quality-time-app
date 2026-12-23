@@ -6,10 +6,12 @@ A cross-browser web application for families to share Google Calendars and coord
 
 ```text
 quality-time-app/
+├── AGENTS.md              # Root Antigravity workspace rules & architecture guide
+├── .agents/               # Antigravity scoped rules (.agents/rules/) & skills (.agents/skills/)
 ├── package.json           # Root workspace config (npm workspaces)
-├── shared/                # Shared TypeScript types & contracts
-├── client/                # React 19 + Vite + Tailwind CSS frontend
-└── server/                # Node.js + Express + MongoDB backend
+├── shared/                # Shared TypeScript types & contracts (@quality-time/shared)
+├── client/                # React 19 + Vite 6 + Tailwind CSS v4 frontend (@quality-time/client)
+└── server/                # Node.js + Express + MongoDB/Mongoose backend (@quality-time/server)
 ```
 
 ## Getting Started
@@ -37,14 +39,23 @@ npm run dev:server  # Server runs on http://localhost:4000
 npm run dev:client  # Client runs on http://localhost:5173
 ```
 
-### 4. Run Tests & Typechecks
+### 4. Run Tests, Typechecks & Build
 ```bash
-# Run tests
+# Run all tests (or individually via test:client / test:server)
 npm test
+npm run test:client
+npm run test:server
 
-# Run type checks
+# Run type checks across shared, server, and client
 npm run typecheck
 
-# Build all packages
+# Build all packages for production
 npm run build
 ```
+
+## Working with Google Antigravity
+
+This repository is configured with native **Antigravity** customizations checked into version control:
+- **`AGENTS.md`**: Always-on project context, stack conventions, implementation status, and security/verification rules.
+- **`.agents/rules/`**: Glob-scoped rules for `client/` (Tailwind v4, pointer gesture engine, optimistic updates) and `server/` + `shared/` (Mongoose `toJSON` transforms, `familyId` scoping, validation).
+- **`.agents/skills/`**: On-demand runbooks (`dev-and-verify`, `sticker-interactions`, `google-calendar-integration`).
